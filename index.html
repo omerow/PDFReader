@@ -38,7 +38,7 @@ const app={
   onStart(){
     const {scene,camera}=XR8.Threejs.xrScene();
     scene.add(new THREE.HemisphereLight(0xffffff,0x555555,3),root);
-    new GLTFLoader().load('scene.glb?v=1798205655249',g=>{
+    new GLTFLoader().load('scene.glb?v=1798208503732',g=>{
       g.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;[].concat(o.material).forEach(limit);}});
       root.add(g.scene);loaded=true;
       if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
