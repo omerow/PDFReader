@@ -1,16 +1,16 @@
 <!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AR • Otomatik yerleştirme</title>
 <style>body{margin:0;background:#112529;color:white;font:16px system-ui}canvas{display:block}#hud{position:fixed;inset:0;display:grid;justify-items:center;align-content:start;gap:12px;padding:8vh 16px;pointer-events:none}#info,button{border:0;border-radius:16px;padding:16px;background:#102024ed;text-align:center;max-width:420px}button{pointer-events:auto;background:#67efbb;color:#102024;font:bold 16px system-ui}#dot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border:2px solid white;width:16px;height:16px;border-radius:50%;box-shadow:0 0 4px black}</style>
-<video id="feed" playsinline muted hidden style="position:fixed;width:100%;height:100%;object-fit:cover"></video><div id="hud"><div id="info">Sahne hazırlanıyor…</div><button id="start" hidden>AR’ı başlat</button><a id="quick" hidden rel="ar" style="pointer-events:auto"><img alt="Apple Quick Look ile aç" width="248" height="54" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22248%22%20height%3D%2254%22%3E%3Crect%20width%3D%22248%22%20height%3D%2254%22%20rx%3D%2216%22%20fill%3D%22%2367efbb%22%2F%3E%3Ctext%20x%3D%22124%22%20y%3D%2233%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20font-weight%3D%22bold%22%20font-size%3D%2216%22%3EApple%20Quick%20Look%20ile%20a%C3%A7%3C%2Ftext%3E%3C%2Fsvg%3E"></a><button id="native" hidden></button><button id="place" hidden>Buraya yerleştir</button><button id="reset" hidden>Yeniden tara</button><div hidden id="dot"></div></div>
+<video id="feed" playsinline muted hidden style="position:fixed;width:100%;height:100%;object-fit:cover"></video><div id="hud"><span id="zoneLight" role="status" aria-label="Kutu dışında" hidden style="position:absolute;top:calc(16px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));width:16px;height:16px;border-radius:50%;background:#ff394d;border:2px solid white;box-shadow:0 1px 7px #000a;pointer-events:none;z-index:20"></span><div id="info">Sahne hazırlanıyor…</div><button id="start" hidden>AR’ı başlat</button><a id="quick" hidden rel="ar" style="pointer-events:auto"><img alt="Apple Quick Look ile aç" width="248" height="54" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22248%22%20height%3D%2254%22%3E%3Crect%20width%3D%22248%22%20height%3D%2254%22%20rx%3D%2216%22%20fill%3D%22%2367efbb%22%2F%3E%3Ctext%20x%3D%22124%22%20y%3D%2233%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20font-weight%3D%22bold%22%20font-size%3D%2216%22%3EApple%20Quick%20Look%20ile%20a%C3%A7%3C%2Ftext%3E%3C%2Fsvg%3E"></a><button id="native" hidden></button><button id="place" hidden>Buraya yerleştir</button><button id="reset" hidden>Yeniden tara</button><div hidden id="dot"></div></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const cfg={"scan":true,"qr":"","width":0.2,"v":1798226064775,"height":0,"ios":true,"x":0,"z":0.2,"yaw":0,"radius":0}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
+const cfg={"scan":true,"qr":"","width":0.2,"v":1798226799852,"height":0,"ios":true,"x":0,"z":0.2,"yaw":0,"radius":0}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(),root=new T.Group(),V=T.Vector3;
 scene.add(root,new T.HemisphereLight(0xffffff,0x888888,2.7));
 const light=new T.DirectionalLight(0xffffff,1.6);light.position.set(2,5,3);scene.add(light);
-let renderer,binding,space,source,mixer,detect,aspect=1,mark,lastScan=0,prev=0,history=[],floor=[],session;
+let ambientAction,renderer,binding,space,source,mixer,detect,aspect=1,mark,lastScan=0,prev=0,history=[],floor=[],session;
 let audioCtx,order=0;
 const buffers=new Map();
 function unlockAudio(){
@@ -72,7 +72,7 @@ const triggers=[],localEye=new T.Vector3();
 function bindZones(g){
  mixer=new T.AnimationMixer(g.scene);
  const ambient=g.animations.find(c=>c.name==='anim');
- if(ambient)mixer.clipAction(ambient).play();
+ if(ambient)ambientAction=mixer.clipAction(ambient);
  g.scene.traverse(o=>{
   const list=o.userData.arZoneV6;
   if(Array.isArray(list)&&list.length){
@@ -81,9 +81,19 @@ function bindZones(g){
  });
 }
 function resetZones(){
+ updateLight(false,false);
  for(const entry of triggers){
   entry.action?.stop();entry.action=null;clearList(entry.list);entry.o.visible=initial(entry.list);
  }
+}
+function updateLight(show,inside){
+ const light=document.getElementById('zoneLight');
+ if(!light)return;
+ light.hidden=!show;
+ if(!show||light.dataset.inside===String(inside))return;
+ light.dataset.inside=String(inside);
+ light.style.background=inside?'#16e678':'#ff394d';
+ light.setAttribute('aria-label',inside?'Kutu içinde':'Kutu dışında');
 }
 function tickZones(eye){
  if(!root.visible||!triggers.length)return;
@@ -93,10 +103,11 @@ function tickZones(eye){
    entry.action=runClip(mixer,entry.clips.find(c=>c.name===q.key),q.repeat,entry.action);
   });
  }
+ updateLight(true,triggers.some(t=>t.list.some(q=>q.inside)));
 }
 window.addEventListener('pagehide',resetZones);
 window.addEventListener('pointerdown',unlockAudio);
-function clear(){resetZones();manualHit=null;placeBtn.hidden=true;
+function clear(){resetZones();ambientAction?.stop();manualHit=null;placeBtn.hidden=true;
  root.visible=false;mark=null;history=[];floor=[];dot.hidden=false;
  if(!cfg.scan){say('Ortadaki halkayı zemine çevir.');return}
  say((cfg.qr?'QR kodunu':'Görseli')+' karşıdan, dik ve tamamı görünecek şekilde göster.');
@@ -183,7 +194,7 @@ function scan(view){
  return {pos,dir};
 }
 function update(t,frame){
- const pose=frame.getViewerPose(space);if(!pose||pose.emulatedPosition){manualHit=null;placeBtn.hidden=true;floor=[];return}
+ const pose=frame.getViewerPose(space);if(!pose||pose.emulatedPosition){updateLight(false,false);manualHit=null;placeBtn.hidden=true;floor=[];return}
  const eye=camPos.value.copy(pose.transform.position);
  if(root.visible){stabilize(eye);tickZones(eye);return}
  if(!cfg.scan){
@@ -312,7 +323,7 @@ function placeAt(pos,yaw,eye){
  root.rotation.y=yaw;
  root.position.copy(pos);
  if(cfg.scan)root.position.sub(new V(cfg.x,0,cfg.z).applyAxisAngle(new V(0,1,0),yaw));
- lockPose(eye);root.visible=true;dot.hidden=placeBtn.hidden=true;say('Sahne sabitlendi.');
+ lockPose(eye);root.visible=true;ambientAction?.reset().play();tickZones(eye);dot.hidden=placeBtn.hidden=true;say('Sahne sabitlendi.');
 }
 placeBtn.onclick=()=>{if(manualHit)placeAt(manualHit.pos,manualHit.yaw,manualHit.eye)};
 start.onclick=async()=>{unlockAudio();
