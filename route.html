@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AR Rota</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:600 18px system-ui}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#info{position:fixed;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top));background:#000a;border-radius:10px;padding:14px;text-align:center}
+#go{position:fixed;left:16px;right:16px;z-index:10;bottom:calc(36vh + 16px);padding:18px;border:0;border-radius:10px;background:#0b6b53;color:#fff;font:inherit}
+#panel{position:fixed;left:0;right:0;bottom:0;height:34vh;z-index:5;display:flex;flex-direction:column;background:#000c;padding-bottom:env(safe-area-inset-bottom)}
+#near{padding:8px;text-align:center;font-size:16px}
+#mini{flex:1;color:#000}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<video playsinline muted autoplay></video>
+<div id="info">Rota hazır</div>
+<button id="go">Navigasyonu başlat</button>
+<div id="panel"><div id="near">Konumun bekleniyor</div><div id="mini"></div></div>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const route=[[40.706078,29.935648],[40.706261,29.936263],[40.706394,29.937093],[40.707023,29.937066],[40.707148,29.93705],[40.707145,29.937069]],info=document.querySelector('#info'),go=document.querySelector('#go');
+const R=Math.PI/180;
+let next=0,pos=null,heading=null,shown=0,me=null,ring=null;
+const mini=L.map('mini',{zoomControl:false});
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(mini);
+const path=L.polyline(route,{color:'#0b6b53',weight:5}).addTo(mini);
+L.circleMarker(route[route.length-1],{radius:8,color:'#d33',fillOpacity:1}).addTo(mini).bindTooltip('B',{permanent:true});
+mini.fitBounds(path.getBounds(),{padding:[20,20]});
+function showMe(){
+  const at=[pos[0],pos[1]];
+  if(!me){
+    ring=L.circle(at,{radius:pos[2],weight:1,color:'#06c'}).addTo(mini);
+    me=L.circleMarker(at,{radius:7,color:'#fff',fillColor:'#06c',fillOpacity:1}).addTo(mini).bindTooltip('Sen',{permanent:true});
+  }
+  me.setLatLng(at);ring.setLatLng(at).setRadius(pos[2]);
+  mini.fitBounds(L.latLngBounds([at,route[route.length-1]]),{padding:[30,30],maxZoom:18,animate:false}); // sen + hedef
+}
+const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(devicePixelRatio);
+document.body.insertBefore(renderer.domElement,info);
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,innerWidth/innerHeight,0.1,50);
+camera.position.set(0,2,3);camera.lookAt(0,0,0);
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,3));
+const pivot=new THREE.Group();pivot.visible=false;scene.add(pivot);
+const s=new THREE.Shape();
+[[0,.8],[.45,.2],[.18,.2],[.18,-.6],[-.18,-.6],[-.18,.2],[-.45,.2]].forEach((p,i)=>i?s.lineTo(...p):s.moveTo(...p));
+const arrow=new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:.12,bevelEnabled:false}),new THREE.MeshStandardMaterial({color:0x2ee6a8}));
+arrow.rotation.x=-Math.PI/2;pivot.add(arrow);
+let mixer;
+if(true)new GLTFLoader().load('guide.glb?v=1798200907936',g=>{
+  const box=new THREE.Box3().setFromObject(g.scene),k=1/(box.max.y-box.min.y);
+  g.scene.scale.multiplyScalar(k);g.scene.position.y=-box.min.y*k;
+  const holder=new THREE.Group();holder.add(g.scene);holder.rotation.y=Math.PI; // yüzü gidiş yönüne
+  pivot.add(holder);arrow.position.y=1.2;
+  if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
+});
+function orient(e){
+  if(e.webkitCompassHeading!=null){heading=e.webkitCompassHeading;return;}
+  if(!e.absolute||e.alpha==null)return;
+  const a=e.alpha*R,b=e.beta*R,g=e.gamma*R;
+  if(Math.abs(e.beta)<30){heading=(360-e.alpha)%360;return;}
+  const x=-Math.cos(a)*Math.sin(g)-Math.sin(a)*Math.sin(b)*Math.cos(g);
+  const y=-Math.sin(a)*Math.sin(g)+Math.cos(a)*Math.sin(b)*Math.cos(g);
+  heading=(Math.atan2(x,y)/R+360)%360;
+}
+const meters=(a,b)=>Math.hypot((b[0]-a[0])*111320,(b[1]-a[1])*111320*Math.cos(a[0]*R));
+const bearing=(a,b)=>Math.atan2((b[1]-a[1])*Math.cos(a[0]*R),b[0]-a[0])/R;
+const geoFail=async e=>{
+  let state='?';
+  try{state=(await navigator.permissions.query({name:'geolocation'})).state;}catch{}
+  info.textContent='Konum alınamadı: '+e.message+' [kod '+e.code+', izin '+state+', https '+isSecureContext+', iframe '+(self!==top)+'] '+navigator.userAgent;
+};
+go.onclick=async()=>{
+  navigator.geolocation.watchPosition(p=>{pos=[p.coords.latitude,p.coords.longitude,p.coords.accuracy];showMe();},geoFail,{enableHighAccuracy:true,maximumAge:0});
+  try{
+    if(typeof DeviceOrientationEvent.requestPermission==='function'&&await DeviceOrientationEvent.requestPermission()!=='granted')throw new Error('Pusula izni verilmedi');
+    addEventListener('deviceorientationabsolute',orient);
+    addEventListener('deviceorientation',orient);
+    const v=document.querySelector('video');
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    await v.play();
+    go.remove();info.textContent='Konum aranıyor…';
+  }catch(e){info.textContent=e.message;}
+};
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=clock.getDelta();mixer?.update(dt);
+  if(pos){
+    let d=meters(pos,route[next]);
+    if(pos[2]<30&&d<Math.max(8,Math.min(pos[2],15))&&next<route.length-1)d=meters(pos,route[++next]);
+    const done=next===route.length-1&&d<10;
+    pivot.visible=heading!=null&&!done;
+    let left=d;
+    for(let i=next;i<route.length-1;i++)left+=meters(route[i],route[i+1]);
+    document.querySelector('#near').textContent=done?'Vardın':(left<100?'Çok yakınsın':left<500?'Yakınsın':'Uzaktasın')+' · hedefe '+(left<1000?Math.round(left)+' m':(left/1000).toFixed(1)+' km');
+    info.textContent=done?'Hedefe ulaştın':(next?'Sıradaki nokta: ':'Başlangıca: ')+Math.round(d)+' m (±'+Math.round(pos[2])+' m)'+(heading==null?' · pusula bekleniyor':'');
+    if(heading!=null){
+      const target=(bearing(pos,route[next])-heading)*R;
+      shown+=Math.atan2(Math.sin(target-shown),Math.cos(target-shown))*Math.min(1,dt*4);
+      pivot.rotation.y=-shown;
+    }
+  }
+  renderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
