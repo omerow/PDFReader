@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AR rastgele</title>
+<!--
+This product includes the XR Engine software developed by Niantic Spatial, Inc.
+Copyright © 2026 Niantic Spatial, Inc. All rights reserved.
+License: https://github.com/8thwall/engine/blob/main/LICENSE
+-->
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#000}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.poweredby-img{display:none!important}
+#dot{position:fixed;left:calc(12px + env(safe-area-inset-left));top:50%;transform:translateY(-50%);width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:#e33;z-index:6;pointer-events:none}
+#msg{position:fixed;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top));z-index:5;pointer-events:none;background:#000a;color:#fff;font:600 16px system-ui;text-align:center;padding:12px;border-radius:10px}
+#bar{position:fixed;left:16px;right:16px;bottom:calc(20px + env(safe-area-inset-bottom));display:flex;gap:10px;z-index:5}
+#bar button{flex:1;padding:16px;border:0;border-radius:10px;background:#0b6b53;color:#fff;font:600 16px system-ui}
+#bar button:disabled{opacity:.4}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@8thwall/xrextras@1.0.0/dist/xrextras.js" crossorigin="anonymous"></script>
+<script async src="https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/xr.js" crossorigin="anonymous" data-preload-chunks="slam"></script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="msg">Yükleniyor…</div>
+<div id="bar"><button id="go" disabled>Başlat</button><button id="clr" disabled>Noktaları sil</button></div>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+window.THREE=THREE;
+const $=s=>document.querySelector(s),msg=$('#msg'),canvas=$('#c'),go=$('#go'),clr=$('#clr');
+const cfg={"max":1,"life":8},KEY='spawn:'+location.pathname;
+const root=new THREE.Group(),clock=new THREE.Clock(),camPos=new THREE.Vector3();
+root.visible=false;
+let mixer,loaded=false,started=false,running=false,points=[],marks=[],pool=[],active=[],wait=0;
+const say=t=>msg.textContent=t;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(points.map(p=>p.toArray())));}catch{}};
+function ui(){
+  go.disabled=!points.length;clr.disabled=!points.length||running;
+  go.textContent=running?'Durdur':'Başlat';
+}
+function mark(p){
+  const m=new THREE.Mesh(new THREE.RingGeometry(.1,.14,32),new THREE.MeshBasicMaterial({color:0x4dffc3,side:THREE.DoubleSide}));
+  m.rotation.x=-Math.PI/2;m.position.copy(p);m.position.y=.01;root.add(m);marks.push(m);
+  points.push(p);
+}
+function hideAll(){active.forEach(a=>a.item.visible=false);active=[];}
+go.onclick=()=>{
+  running=!running;hideAll();wait=1;
+  marks.forEach(m=>m.visible=!running);
+  say(running?'Evde dolaş, modeller işaretlediğin noktalarda çıkacak.':'Durdu. Nokta eklemek için zemine dokun.');ui();
+};
+clr.onclick=()=>{marks.forEach(m=>root.remove(m));marks=[];points=[];save();say('Noktalar silindi. Zemine dokunarak yenilerini ekle.');ui();};
+function spawn(){
+  const local=root.worldToLocal(camPos.clone());
+  const free=points.filter(p=>!active.some(a=>a.point===p)&&Math.hypot(p.x-local.x,p.z-local.z)>1.2);
+  const idle=pool.filter(i=>!i.visible);
+  if(!free.length||!idle.length)return;
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  const point=pick(free),item=pick(idle);
+  item.position.copy(point);
+  item.rotation.y=Math.atan2(local.x-point.x,local.z-point.z); // yüzü kameraya
+  item.visible=true;
+  active.push({item,point,left:cfg.life});
+}
+const app={
+  name:'app',
+  onStart(){
+    const {scene,camera}=XR8.Threejs.xrScene();
+    scene.add(new THREE.HemisphereLight(0xffffff,0x555555,3),root);
+    new GLTFLoader().load('scene.glb?v=1798229368594',g=>{
+      const found=[];
+      g.scene.updateMatrixWorld(true);
+      g.scene.traverse(o=>{if(o.userData.tid)found.push(o);});
+      if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
+      for(const o of found){
+        const item=new THREE.Group(),offset=new THREE.Group();
+        offset.position.set(-o.position.x,0,-o.position.z); // editördeki yatay konumu sıfırla
+        offset.add(o);item.add(offset);item.visible=false;root.add(item);pool.push(item);
+      }
+      loaded=true;
+      say('Telefonu biraz gezdir, sonra başlangıç noktana dokun. Her seferinde aynı yerden, aynı yöne bak.');
+    },undefined,e=>say('scene.glb yüklenemedi: '+(e?.message||e)));
+    camera.position.set(0,1.4,0);
+    XR8.XrController.updateCameraProjectionMatrix({origin:camera.position,facing:camera.quaternion});
+    canvas.addEventListener('pointerdown',e=>{
+      if(!loaded||running)return;
+      const ray=new THREE.Raycaster(),hit=new THREE.Vector3();
+      ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);
+      if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),hit))return;
+      if(!started){
+        started=true;
+        const f=camera.getWorldDirection(new THREE.Vector3());
+        root.position.copy(hit);root.rotation.y=Math.atan2(-f.x,-f.z);root.visible=true;root.updateMatrixWorld(true);
+        let old=[];
+        try{old=JSON.parse(localStorage.getItem(KEY))||[];}catch{}
+        old.forEach(a=>mark(new THREE.Vector3().fromArray(a)));
+        say(old.length?old.length+' kayıtlı nokta yüklendi. Başlat, ya da yeni nokta ekle.':'Şimdi modellerin çıkacağı yerlere dokun.');
+      }else{
+        mark(root.worldToLocal(hit));save();
+        say(points.length+' nokta. Gezip eklemeye devam et, sonra Başlat.');
+      }
+      ui();
+    });
+  },
+  onUpdate(){
+    const dt=clock.getDelta();mixer?.update(dt);
+    if(!running)return;
+    XR8.Threejs.xrScene().camera.getWorldPosition(camPos);
+    root.updateMatrixWorld(true);
+    if(cfg.life)active=active.filter(a=>{a.left-=dt;if(a.left>0)return true;a.item.visible=false;return false;});
+    wait-=dt;
+    if(wait<=0&&active.length<cfg.max){spawn();wait=1+Math.random()*3;}
+  }
+};
+function boot(){
+  XR8.addCameraPipelineModules([
+    XR8.GlTextureRenderer.pipelineModule(),XR8.Threejs.pipelineModule(),XR8.XrController.pipelineModule(),
+    XRExtras.FullWindowCanvas.pipelineModule(),XRExtras.Loading.pipelineModule(),XRExtras.RuntimeError.pipelineModule(),app
+  ]);
+  XR8.run({canvas});
+}
+window.XR8?boot():addEventListener('xrloaded',boot);
+</script>
+</body>
+</html>
