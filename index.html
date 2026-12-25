@@ -6,12 +6,97 @@
 <script type="module">
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const cfg={"qr":"","width":0.2,"offset":0.2,"v":1798209381780}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
+const cfg={"qr":"","width":0.2,"offset":0.2,"v":1798210215247}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(),root=new T.Group(),V=T.Vector3;
 scene.add(root,new T.HemisphereLight(0xffffff,0x888888,2.7));
 const light=new T.DirectionalLight(0xffffff,1.6);light.position.set(2,5,3);scene.add(light);
 let renderer,binding,space,source,mixer,detect,aspect=1,mark,lastScan=0,prev=0,history=[],floor=[],session;
-function clear(){
+let audioCtx,order=0;
+const buffers=new Map();
+function unlockAudio(){
+ try{
+  audioCtx??=new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state!=='running')audioCtx.resume().catch(()=>{});
+ }catch{}
+}
+function silence(z){
+ z.ticket=(z.ticket||0)+1;
+ if(z.node){z.node.stop();z.node=null}
+}
+async function sound(z){
+ if(!z.file)return;
+ silence(z);const ticket=z.ticket;
+ try{
+  if(!audioCtx||audioCtx.state!=='running')throw Error('Ses için ekrana dokunup kutuya tekrar gir.');
+  if(!buffers.has(z.file)){
+   const raw=typeof z.file==='string'?fetch(z.file).then(r=>r.arrayBuffer()):z.file.arrayBuffer();
+   buffers.set(z.file,raw.then(b=>audioCtx.decodeAudioData(b)));
+  }
+  const buffer=await buffers.get(z.file);
+  if(ticket!==z.ticket)return;
+  const src=audioCtx.createBufferSource();src.buffer=buffer;src.loop=z.loop;
+  src.connect(audioCtx.destination);src.start();z.node=src;
+ }catch(e){buffers.delete(z.file);reportAudio(e.message)}
+}
+function initial(list){return !list.some(q=>q.mode==='show')}
+function evaluate(list,pos,play){
+ let winner=null;
+ for(const q of list){
+  const m=q.inv;
+  const d=Math.max(...[0,1,2].map(i=>Math.abs(m[i]*pos.x+m[i+4]*pos.y+m[i+8]*pos.z+m[i+12])));
+  const inside=d<=(q.inside ? .53 : .5);
+  if(inside&&!q.inside){
+   q.rank=++order;
+   if(q.clip>=0)play(q);
+   sound(q);
+  }
+  if(!inside&&q.inside&&q.loop)silence(q);
+  q.inside=inside;
+  if(q.mode!=='none'&&(inside||q.stay&&q.rank)&&(!winner||q.rank>winner.rank))winner=q;
+ }
+ return winner?winner.mode==='show':initial(list);
+}
+function clearList(list){
+ for(const q of list){silence(q);q.rank=0;q.inside=false}
+}
+function runClip(mx,clip,repeat,old){
+ old?.stop();
+ if(!clip)return;
+ const action=mx.clipAction(clip).reset();
+ action.clampWhenFinished=!repeat;
+ action.setLoop(repeat?2201:2200,repeat?Infinity:1);
+ return action.play();
+}
+const reportAudio=t=>document.getElementById('info').textContent=t;
+const triggers=[],localEye=new T.Vector3();
+function bindZones(g){
+ mixer=new T.AnimationMixer(g.scene);
+ const ambient=g.animations.find(c=>c.name==='anim');
+ if(ambient)mixer.clipAction(ambient).play();
+ g.scene.traverse(o=>{
+  const list=o.userData.arZoneV6;
+  if(Array.isArray(list)&&list.length){
+   triggers.push({o,list,clips:g.animations});o.visible=initial(list);
+  }
+ });
+}
+function resetZones(){
+ for(const entry of triggers){
+  entry.action?.stop();entry.action=null;clearList(entry.list);entry.o.visible=initial(entry.list);
+ }
+}
+function tickZones(eye){
+ if(!root.visible||!triggers.length)return;
+ root.worldToLocal(localEye.copy(eye));
+ for(const entry of triggers){
+  entry.o.visible=evaluate(entry.list,localEye,q=>{
+   entry.action=runClip(mixer,entry.clips.find(c=>c.name===q.key),q.repeat,entry.action);
+  });
+ }
+}
+window.addEventListener('pagehide',resetZones);
+window.addEventListener('pointerdown',unlockAudio);
+function clear(){resetZones();
  root.visible=false;mark=null;history=[];floor=[];dot.hidden=false;
  say((cfg.qr?'QR kodunu':'Görseli')+' karşıdan, dik ve tamamı görünecek şekilde göster.');
 }
@@ -97,7 +182,7 @@ function scan(view){
  return {pos,dir};
 }
 function update(t,frame){
- const pose=frame.getViewerPose(space);if(!pose||root.visible)return;
+ const pose=frame.getViewerPose(space);if(!pose)return;if(root.visible){tickZones(pose.transform.position);return}
  if(!mark){
   if(t-lastScan<180)return;lastScan=t;
   const m=scan(pose.views[0]);
@@ -123,15 +208,15 @@ async function init(){
  renderer=new T.WebGLRenderer({alpha:true,antialias:true});renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
  document.body.append(renderer.domElement);
  const [g,fn]=await Promise.all([new GLTFLoader().loadAsync('scene.glb?v='+cfg.v),detector()]);
- detect=fn;root.add(g.scene);
- if(g.animations.length){mixer=new T.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play()}
+ detect=fn;root.add(g.scene);bindZones(g);
+ 
  say('Tabelayı ve altındaki zemini görebileceğin bir yerde başlat.');start.hidden=false;
 }
-start.onclick=async()=>{
+start.onclick=async()=>{unlockAudio();
  start.hidden=true;let error;
  try{
  session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','camera-access','dom-overlay'],domOverlay:{root:el('hud')}});
- session.addEventListener('end',()=>{renderer.setAnimationLoop(null);reset.hidden=dot.hidden=true;start.hidden=false;say(error||'AR kapandı.')},{once:true});
+ session.addEventListener('end',()=>{resetZones();renderer.setAnimationLoop(null);reset.hidden=dot.hidden=true;start.hidden=false;say(error||'AR kapandı.')},{once:true});
  await renderer.xr.setSession(session);space=renderer.xr.getReferenceSpace();
  binding=new XRWebGLBinding(session,renderer.getContext());
  source=await session.requestHitTestSource({space:await session.requestReferenceSpace('viewer'),entityTypes:['plane']});
