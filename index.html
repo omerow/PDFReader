@@ -19,7 +19,7 @@ video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 <script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const route=[[40.706535,29.935621],[40.70682,29.935604],[40.707024,29.935584],[40.707462,29.935539],[40.70819,29.935461],[40.708211,29.935331]],info=document.querySelector('#info'),go=document.querySelector('#go');
+const route=[[40.70549,29.935679],[40.706162,29.935643],[40.70682,29.935604],[40.706889,29.9361],[40.706927,29.936372]],info=document.querySelector('#info'),go=document.querySelector('#go');
 const R=Math.PI/180;
 let next=0,pos=null,heading=null,shown=0;
 const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
@@ -34,7 +34,7 @@ const s=new THREE.Shape();
 const arrow=new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:.12,bevelEnabled:false}),new THREE.MeshStandardMaterial({color:0x2ee6a8}));
 arrow.rotation.x=-Math.PI/2;pivot.add(arrow);
 let mixer;
-if(false)new GLTFLoader().load('guide.glb?v=1798199294737',g=>{
+if(false)new GLTFLoader().load('guide.glb?v=1798199648975',g=>{
   const box=new THREE.Box3().setFromObject(g.scene),k=1/(box.max.y-box.min.y);
   g.scene.scale.multiplyScalar(k);g.scene.position.y=-box.min.y*k;
   const holder=new THREE.Group();holder.add(g.scene);holder.rotation.y=Math.PI; // yüzü gidiş yönüne
