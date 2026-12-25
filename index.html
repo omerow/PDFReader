@@ -26,97 +26,156 @@ canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 <body>
 <canvas id="c"></canvas>
 <div id="msg">Yükleniyor…</div>
-<div id="bar"><button id="go" disabled>Başlat</button><button id="clr" disabled>Noktaları sil</button></div>
+<div id="bar"><button id="go" disabled>Tarama bitti</button><button id="redo" disabled>Yeniden tara</button></div>
 <script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 window.THREE=THREE;
-const $=s=>document.querySelector(s),msg=$('#msg'),canvas=$('#c'),go=$('#go'),clr=$('#clr');
-const cfg={"max":1,"life":8},KEY='spawn:'+location.pathname;
-const root=new THREE.Group(),clock=new THREE.Clock(),camPos=new THREE.Vector3();
-root.visible=false;
-let mixer,loaded=false,started=false,running=false,points=[],marks=[],pool=[],active=[],wait=0;
+const $=s=>document.querySelector(s),msg=$('#msg'),canvas=$('#c'),go=$('#go'),redo=$('#redo');
+const cfg={"max":4,"life":0},CELL=.35;
+const root=new THREE.Group(),mesh=new THREE.Group(),clock=new THREE.Clock(),camPos=new THREE.Vector3();
+let mixer,loaded=false,running=false,pool=[],active=[],wait=0,timer=0,floorY=0,cells=[],walls=[];
+const points=new Map(),walked=new Set(),path=[];
 const say=t=>msg.textContent=t;
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(points.map(p=>p.toArray())));}catch{}};
-function ui(){
-  go.disabled=!points.length;clr.disabled=!points.length||running;
-  go.textContent=running?'Durdur':'Başlat';
+const lines=(c,o)=>{const l=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:c,transparent:true,opacity:o,depthTest:false}));l.frustumCulled=false;mesh.add(l);return l;};
+const floorLines=lines(0x4dffc3,.7),wallLines=lines(0xffb020,.8);
+//<detect>
+function findFloor(pts){ // en yoğun alçak yükseklik dilimi
+  const h=new Map();
+  for(const p of pts)if(p.y<.5){const k=Math.round(p.y/.05);h.set(k,(h.get(k)||0)+1);}
+  let best=0,n=14;
+  for(const [k,c] of h)if(c>n){n=c;best=k*.05;}
+  return best;
 }
-function mark(p){
-  const m=new THREE.Mesh(new THREE.RingGeometry(.1,.14,32),new THREE.MeshBasicMaterial({color:0x4dffc3,side:THREE.DoubleSide}));
-  m.rotation.x=-Math.PI/2;m.position.copy(p);m.position.y=.01;root.add(m);marks.push(m);
-  points.push(p);
+function findWalls(pts,fy){ // RANSAC: dikey düzlemler
+  let rest=pts.filter(p=>p.y>fy+.25&&p.y<fy+2.8);
+  const out=[];
+  while(out.length<12&&rest.length>=25){
+    let best=null;
+    for(let i=0;i<150;i++){
+      const a=rest[Math.random()*rest.length|0],b=rest[Math.random()*rest.length|0];
+      let dx=b.x-a.x,dz=b.z-a.z;const d=Math.hypot(dx,dz);
+      if(d<.3||d>2)continue;
+      dx/=d;dz/=d;
+      const t=p=>(p.x-a.x)*dx+(p.z-a.z)*dz;
+      const hit=rest.filter(p=>Math.abs((p.x-a.x)*dz-(p.z-a.z)*dx)<.07).sort((p,q)=>t(p)-t(q));
+      let run=[];
+      for(const p of hit){ // boşluğu 0,5 m'den büyükse ayrı parça
+        if(run.length&&t(p)-t(run[run.length-1])>.5){if(!best||run.length>best.run.length)best={run,a,dx,dz,t};run=[];}
+        run.push(p);
+      }
+      if(!best||run.length>best.run.length)best={run,a,dx,dz,t};
+    }
+    if(!best||best.run.length<25)break;
+    const {run,a,dx,dz,t}=best,used=new Set(run);
+    rest=rest.filter(p=>!used.has(p));
+    const t0=t(run[0]),t1=t(run[run.length-1]),ys=run.map(p=>p.y).sort((x,y)=>x-y);
+    const y0=ys[ys.length*.05|0],y1=ys[ys.length*.95|0];
+    if(t1-t0<.7||y1-y0<.6)continue; // alçak ya da kısa: eşya
+    out.push({x:a.x+dx*t0,z:a.z+dz*t0,dx,dz,len:t1-t0,top:y1});
+  }
+  return out;
 }
-function hideAll(){active.forEach(a=>a.item.visible=false);active=[];}
-go.onclick=()=>{
-  running=!running;hideAll();wait=1;
-  marks.forEach(m=>m.visible=!running);
-  say(running?'Evde dolaş, modeller işaretlediğin noktalarda çıkacak.':'Durdu. Nokta eklemek için zemine dokun.');ui();
-};
-clr.onclick=()=>{marks.forEach(m=>root.remove(m));marks=[];points=[];save();say('Noktalar silindi. Zemine dokunarak yenilerini ekle.');ui();};
+//</detect>
+function scan(){
+  const pts=[...points.values()];
+  floorY=findFloor(pts);
+  const count=new Map();
+  for(const p of pts)if(Math.abs(p.y-floorY)<.12){const k=Math.floor(p.x/CELL)+','+Math.floor(p.z/CELL);count.set(k,(count.get(k)||0)+1);}
+  const keys=new Set(walked);
+  count.forEach((n,k)=>n>1&&keys.add(k));
+  cells=[...keys].map(k=>{const [x,z]=k.split(',').map(Number);return new THREE.Vector3((x+.5)*CELL,floorY,(z+.5)*CELL);});
+  walls=findWalls(pts,floorY);
+  const f=[],w=[],h=CELL/2;
+  for(const c of cells){
+    const q=[[-h,-h],[h,-h],[h,h],[-h,h]];
+    q.forEach((p,i)=>{const n=q[(i+1)%4];f.push(c.x+p[0],c.y,c.z+p[1],c.x+n[0],c.y,c.z+n[1]);});
+  }
+  for(const W of walls){
+    const at=(t,y)=>w.push(W.x+W.dx*t,y,W.z+W.dz*t);
+    const nx=Math.ceil(W.len/.3),ny=Math.ceil((W.top-floorY)/.3);
+    for(let i=0;i<=nx;i++){at(W.len*i/nx,floorY);at(W.len*i/nx,W.top);}
+    for(let i=0;i<=ny;i++){const y=floorY+(W.top-floorY)*i/ny;at(0,y);at(W.len,y);}
+  }
+  floorLines.geometry.setAttribute('position',new THREE.Float32BufferAttribute(f,3));
+  wallLines.geometry.setAttribute('position',new THREE.Float32BufferAttribute(w,3));
+  go.disabled=!loaded||!(cells.length||walls.length);
+  say('Yavaşça dolaş, zemini ve duvarları göster. Zemin: '+(cells.length*CELL*CELL).toFixed(1)+' m², duvar: '+walls.length+', nokta: '+points.size);
+}
 function spawn(){
-  const local=root.worldToLocal(camPos.clone());
-  const free=points.filter(p=>!active.some(a=>a.point===p)&&Math.hypot(p.x-local.x,p.z-local.z)>1.2);
-  const idle=pool.filter(i=>!i.visible);
-  if(!free.length||!idle.length)return;
-  const pick=a=>a[Math.floor(Math.random()*a.length)];
-  const point=pick(free),item=pick(idle);
-  item.position.copy(point);
-  item.rotation.y=Math.atan2(local.x-point.x,local.z-point.z); // yüzü kameraya
-  item.visible=true;
-  active.push({item,point,left:cfg.life});
+  const idle=pool.filter(i=>!i.group.visible);
+  if(!idle.length)return;
+  const pick=a=>a[Math.random()*a.length|0],item=pick(idle),onWall=walls.length&&(!cells.length||Math.random()<.5);
+  const pos=new THREE.Vector3();let yaw;
+  if(onWall){
+    const W=pick(walls),t=W.len*(.15+Math.random()*.7);
+    let nx=-W.dz,nz=W.dx;
+    if((camPos.x-W.x)*nx+(camPos.z-W.z)*nz<0){nx=-nx;nz=-nz;} // kameranın olduğu yüz
+    const hi=Math.min(W.top,floorY+1.7),lo=floorY+.5;
+    pos.set(W.x+W.dx*t+nx*(item.depth/2+.03),lo+Math.random()*Math.max(0,hi-lo)-item.mid,W.z+W.dz*t+nz*(item.depth/2+.03));
+    yaw=Math.atan2(nx,nz);
+  }else{
+    const c=pick(cells);if(!c)return;
+    pos.copy(c);yaw=Math.atan2(camPos.x-c.x,camPos.z-c.z);
+  }
+  if(Math.hypot(pos.x-camPos.x,pos.z-camPos.z)<1||active.some(a=>a.item.group.position.distanceTo(pos)<.6))return;
+  item.group.position.copy(pos);item.group.rotation.y=yaw;item.group.visible=true;
+  active.push({item,left:cfg.life});
 }
+const hide=a=>{a.item.group.visible=false;active=active.filter(x=>x!==a);};
+go.onclick=()=>{running=true;wait=.5;mesh.visible=false;go.disabled=true;redo.disabled=false;say('Modelleri bul ve dokunup yok et.');};
+redo.onclick=()=>{[...active].forEach(hide);running=false;mesh.visible=true;redo.disabled=true;points.clear();walked.clear();cells=[];walls=[];scan();};
 const app={
   name:'app',
   onStart(){
     const {scene,camera}=XR8.Threejs.xrScene();
-    scene.add(new THREE.HemisphereLight(0xffffff,0x555555,3),root);
-    new GLTFLoader().load('scene.glb?v=1798229368594',g=>{
+    scene.add(new THREE.HemisphereLight(0xffffff,0x555555,3),root,mesh);
+    new GLTFLoader().load('scene.glb?v=1798229849682',g=>{
       const found=[];
       g.scene.updateMatrixWorld(true);
       g.scene.traverse(o=>{if(o.userData.tid)found.push(o);});
       if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
       for(const o of found){
-        const item=new THREE.Group(),offset=new THREE.Group();
-        offset.position.set(-o.position.x,0,-o.position.z); // editördeki yatay konumu sıfırla
-        offset.add(o);item.add(offset);item.visible=false;root.add(item);pool.push(item);
+        const group=new THREE.Group(),offset=new THREE.Group();
+        offset.position.set(-o.position.x,0,-o.position.z);
+        offset.add(o);group.add(offset);
+        const box=new THREE.Box3().setFromObject(group);
+        group.visible=false;root.add(group);
+        pool.push({group,depth:box.max.z-box.min.z,mid:(box.min.y+box.max.y)/2});
       }
       loaded=true;
-      say('Telefonu biraz gezdir, sonra başlangıç noktana dokun. Her seferinde aynı yerden, aynı yöne bak.');
     },undefined,e=>say('scene.glb yüklenemedi: '+(e?.message||e)));
     camera.position.set(0,1.4,0);
     XR8.XrController.updateCameraProjectionMatrix({origin:camera.position,facing:camera.quaternion});
     canvas.addEventListener('pointerdown',e=>{
-      if(!loaded||running)return;
-      const ray=new THREE.Raycaster(),hit=new THREE.Vector3();
+      if(!running)return;
+      const ray=new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),camera);
-      if(!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),hit))return;
-      if(!started){
-        started=true;
-        const f=camera.getWorldDirection(new THREE.Vector3());
-        root.position.copy(hit);root.rotation.y=Math.atan2(-f.x,-f.z);root.visible=true;root.updateMatrixWorld(true);
-        let old=[];
-        try{old=JSON.parse(localStorage.getItem(KEY))||[];}catch{}
-        old.forEach(a=>mark(new THREE.Vector3().fromArray(a)));
-        say(old.length?old.length+' kayıtlı nokta yüklendi. Başlat, ya da yeni nokta ekle.':'Şimdi modellerin çıkacağı yerlere dokun.');
-      }else{
-        mark(root.worldToLocal(hit));save();
-        say(points.length+' nokta. Gezip eklemeye devam et, sonra Başlat.');
+      let best=null,near=Infinity;
+      for(const a of active){
+        const p=ray.ray.intersectBox(new THREE.Box3().setFromObject(a.item.group).expandByScalar(.08),new THREE.Vector3());
+        if(p&&p.distanceTo(ray.ray.origin)<near){near=p.distanceTo(ray.ray.origin);best=a;}
       }
-      ui();
+      if(best){hide(best);wait=1.5;}
     });
   },
-  onUpdate(){
+  onUpdate({processCpuResult}){
     const dt=clock.getDelta();mixer?.update(dt);
-    if(!running)return;
     XR8.Threejs.xrScene().camera.getWorldPosition(camPos);
-    root.updateMatrixWorld(true);
-    if(cfg.life)active=active.filter(a=>{a.left-=dt;if(a.left>0)return true;a.item.visible=false;return false;});
+    if(!running){
+      for(const p of processCpuResult?.reality?.worldPoints||[])points.set(p.id,{x:p.position.x,y:p.position.y,z:p.position.z});
+      while(points.size>6000)points.delete(points.keys().next().value);
+      timer-=dt;
+      if(timer<=0&&loaded){timer=.8;walked.add(Math.floor(camPos.x/CELL)+','+Math.floor(camPos.z/CELL));scan();}
+      return;
+    }
+    if(cfg.life)for(const a of [...active]){a.left-=dt;if(a.left<=0)hide(a);}
     wait-=dt;
-    if(wait<=0&&active.length<cfg.max){spawn();wait=1+Math.random()*3;}
+    if(wait<=0&&active.length<cfg.max){spawn();wait=.5+Math.random()*2;}
   }
 };
 function boot(){
+  XR8.XrController.configure({enableWorldPoints:true});
   XR8.addCameraPipelineModules([
     XR8.GlTextureRenderer.pipelineModule(),XR8.Threejs.pipelineModule(),XR8.XrController.pipelineModule(),
     XRExtras.FullWindowCanvas.pipelineModule(),XRExtras.Loading.pipelineModule(),XRExtras.RuntimeError.pipelineModule(),app
