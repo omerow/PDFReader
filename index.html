@@ -1,12 +1,12 @@
 <!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AR • Otomatik yerleştirme</title>
-<style>body{margin:0;background:#112529;color:white;font:16px system-ui}canvas{display:block}#hud{position:fixed;inset:0;display:grid;justify-items:center;align-content:start;gap:12px;padding:8vh 16px;pointer-events:none}#info,button{border:0;border-radius:16px;padding:16px;background:#102024ed;text-align:center;max-width:420px}button{pointer-events:auto;background:#67efbb;color:#102024;font:bold 16px system-ui}#dot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border:2px solid white;width:16px;height:16px;border-radius:50%;box-shadow:0 0 4px black}</style>
-<video id="feed" playsinline muted hidden style="position:fixed;width:100%;height:100%;object-fit:cover"></video><div id="hud"><span id="zoneLight" role="status" aria-label="Kutu dışında" hidden style="position:absolute;top:calc(16px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));width:16px;height:16px;border-radius:50%;background:#ff394d;border:2px solid white;box-shadow:0 1px 7px #000a;pointer-events:none;z-index:20"></span><div id="info">Sahne hazırlanıyor…</div><button id="start" hidden>AR’ı başlat</button><a id="quick" hidden rel="ar" style="pointer-events:auto"><img alt="Apple Quick Look ile aç" width="248" height="54" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22248%22%20height%3D%2254%22%3E%3Crect%20width%3D%22248%22%20height%3D%2254%22%20rx%3D%2216%22%20fill%3D%22%2367efbb%22%2F%3E%3Ctext%20x%3D%22124%22%20y%3D%2233%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20font-weight%3D%22bold%22%20font-size%3D%2216%22%3EApple%20Quick%20Look%20ile%20a%C3%A7%3C%2Ftext%3E%3C%2Fsvg%3E"></a><button id="native" hidden></button><button id="place" hidden>Buraya yerleştir</button><button id="reset" hidden>Yeniden tara</button><div hidden id="dot"></div></div>
+<style>body{margin:0;background:#112529;color:white;font:16px system-ui}canvas{display:block}#hud{z-index:10;position:fixed;inset:0;display:grid;justify-items:center;align-content:start;gap:12px;padding:8vh 16px;pointer-events:none}#info,button{border:0;border-radius:16px;padding:16px;background:#102024ed;text-align:center;max-width:420px}button{pointer-events:auto;background:#67efbb;color:#102024;font:bold 16px system-ui}#dot{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);border:2px solid white;width:16px;height:16px;border-radius:50%;box-shadow:0 0 4px black}</style>
+<video id="feed" playsinline muted hidden style="position:fixed;width:100%;height:100%;object-fit:cover"></video><div id="hud"><span id="zoneLight" role="status" aria-label="Kutu dışında" hidden style="position:absolute;top:calc(16px + env(safe-area-inset-top));left:calc(16px + env(safe-area-inset-left));width:24px;height:24px;border-radius:50%;background:#ff394d;border:2px solid white;box-shadow:0 1px 7px #000a;pointer-events:none;z-index:20"></span><div id="info">Sahne hazırlanıyor…</div><button id="start" hidden>AR’ı başlat</button><button id="native" hidden></button><button id="place" hidden>Buraya yerleştir</button><button id="reset" hidden>Yeniden tara</button><div hidden id="dot"></div></div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module">
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const cfg={"scan":true,"qr":"","width":0.2,"v":1798226799852,"height":0,"ios":true,"x":0,"z":0.2,"yaw":0,"radius":0}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
+const cfg={"scan":true,"qr":"","width":0.2,"v":1798227500874,"height":0,"markerY":1,"eyeHeight":1.4,"x":0,"z":0.2,"yaw":0,"radius":0}, el=id=>document.getElementById(id),start=el('start'),reset=el('reset'),dot=el('dot'),say=t=>el('info').textContent=t;
 const scene=new T.Scene(),camera=new T.PerspectiveCamera(),root=new T.Group(),V=T.Vector3;
 scene.add(root,new T.HemisphereLight(0xffffff,0x888888,2.7));
 const light=new T.DirectionalLight(0xffffff,1.6);light.position.set(2,5,3);scene.add(light);
@@ -96,7 +96,7 @@ function updateLight(show,inside){
  light.setAttribute('aria-label',inside?'Kutu içinde':'Kutu dışında');
 }
 function tickZones(eye){
- if(!root.visible||!triggers.length)return;
+ if(!root.visible)return;
  root.worldToLocal(localEye.copy(eye));
  for(const entry of triggers){
   entry.o.visible=evaluate(entry.list,localEye,q=>{
@@ -194,8 +194,8 @@ function scan(view){
  return {pos,dir};
 }
 function update(t,frame){
- const pose=frame.getViewerPose(space);if(!pose||pose.emulatedPosition){updateLight(false,false);manualHit=null;placeBtn.hidden=true;floor=[];return}
- const eye=camPos.value.copy(pose.transform.position);
+ const pose=frame.getViewerPose(space);if(!pose||pose.emulatedPosition){scene.visible=false;updateLight(false,false);manualHit=null;placeBtn.hidden=true;floor=[];return}
+ scene.visible=true;const eye=camPos.value.copy(pose.transform.position);
  if(root.visible){stabilize(eye);tickZones(eye);return}
  if(!cfg.scan){
   const h=frame.getHitTestResults(source)[0]?.getPose(space);
@@ -250,74 +250,193 @@ function stabilize(eye){
 }
 const nativeButton=el('native'),video=el('feed'),placeBtn=el('place');
 const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-let stream,scanning=false,manualHit=null;
-function stopFeed(){
- scanning=false;stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;video.hidden=true;
+const Q=T.Quaternion,M=T.Matrix4;
+function fromSlam(a){
+ if(!a||!Array.from(a).every(Number.isFinite))return null;
+ const q=new Q().setFromRotationMatrix(new M().fromArray(a)).normalize();q.y*=-1;q.z*=-1;
+ return {p:new V(a[12],-a[13],-a[14]),q};
 }
-window.addEventListener('pagehide',stopFeed);
-function quickLook(){
- const link=el('quick');
- link.href='ios.usdz?v='+cfg.v+'#allowsContentScaling=0';
- link.hidden=false;
- say('Quick Look açılmazsa aşağıdaki düğmeye dokun.');
- link.click();
+function markerPose(c,w,h,f){
+ if(!c||c.length!==4)return;
+ const [a,b,d,e]=c.map(t=>({x:(t.x-w/2)/f,y:(h/2-t.y)/f}));
+ const A=b.x-d.x,B=e.x-d.x,C=a.x-b.x+d.x-e.x;
+ const D=b.y-d.y,E=e.y-d.y,F=a.y-b.y+d.y-e.y;
+ const det=A*E-B*D;
+ if(Math.abs(det)*f*f<1200)return;
+ const u=(C*E-B*F)/det,v=(A*F-C*D)/det;
+ const x=new V((1+u)*b.x-a.x,(1+u)*b.y-a.y,-u);
+ const y=new V(a.x-(1+v)*e.x,a.y-(1+v)*e.y,v);
+ const sx=x.length(),sy=y.length()*aspect;
+ if(!(sx>.01&&sy>.01)||Math.abs(sx/sy-1)>.23)return;
+ const unit=2*cfg.width/(sx+sy);
+ const center=new V(a.x,a.y,-1).addScaledVector(x,.5).addScaledVector(y,-.5).multiplyScalar(unit);
+ x.normalize();y.normalize();
+ if(Math.abs(x.dot(y))>.18)return;
+ const z=new V().crossVectors(x,y).normalize();
+ if(z.dot(center)>=0)return;
+ y.crossVectors(z,x).normalize();
+ const q=new Q().setFromAxisAngle(new V(0,1,0),cfg.yaw).multiply(new Q().setFromRotationMatrix(new M().makeBasis(x,y,z)).invert());
+ const p=new V(cfg.x,cfg.markerY,cfg.z).sub(center.applyQuaternion(q));
+ return {p,q};
 }
-async function viewer(){
- stopFeed();nativeButton.hidden=start.hidden=true;
- if(apple)return quickLook();
- say('3B önizleme açılıyor…');
- const mv=document.createElement('model-viewer');
- mv.style.cssText='position:fixed;inset:0;width:100%;height:100%;background:#132529';
- mv.setAttribute('src','scene.glb?v='+cfg.v);
- 
- for(const attr of ['ar','camera-controls','autoplay'])mv.setAttribute(attr,'');
- mv.setAttribute('ar-modes','scene-viewer');mv.setAttribute('ar-scale','fixed');
- const b=document.createElement('button');b.slot='ar-button';b.style.cssText='position:absolute;bottom:12%;left:10%;width:80%';
- b.textContent='Scene Viewer ile aç';mv.append(b);
- document.body.append(mv);
- mv.addEventListener('error',()=>say('Model açılamadı. scene.glb dosyasını kontrol et.'));
- mv.addEventListener('load',()=>say('Önizleme hazır. AR destekli cihazda alttaki düğmeyle zemine yerleştir. Kutu etkileşimleri yalnızca WebXR’da çalışır.'));
- mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')say('Cihazın AR görüntüleyicisi açılamadı.')});
- const sc=document.createElement('script');sc.type='module';sc.src='https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js';
- sc.onerror=()=>say('Görüntüleyici yüklenemedi.');document.head.append(sc);
+function calibrate(a,b){
+ const align=b.fix.q.clone().multiply(b.raw.q.clone().invert());
+ const prior=a.fix.q.clone().multiply(a.raw.q.clone().invert());
+ if(align.angleTo(prior)>.16)return;
+ align.slerp(prior,.5);
+ const delta=b.raw.p.clone().sub(a.raw.p).applyQuaternion(align);
+ const offset=b.fix.p.clone().sub(a.fix.p);
+ if(offset.length()<.13||delta.length()<.001||delta.clone().normalize().dot(offset.clone().normalize())<.91)return;
+ return {origin:b.raw.p,base:b.fix.p,align,scale:offset.length()/delta.length()};
 }
-nativeButton.onclick=async()=>{
- if(!cfg.scan)return viewer();
- nativeButton.hidden=start.hidden=true;
+function project(raw,link){
+ return {p:raw.p.clone().sub(link.origin).multiplyScalar(link.scale).applyQuaternion(link.align).add(link.base),q:link.align.clone().multiply(raw.q)};
+}
+let manualHit=null,stream,tracker,renderID=0;
+function closeVideo(){
+ cancelAnimationFrame(renderID);stream?.getTracks().forEach(t=>t.stop());video.srcObject=null;video.hidden=true;
+}
+window.addEventListener('pagehide',closeVideo);
+async function safariMode(){
+ unlockAudio();nativeButton.hidden=start.hidden=true;
  try{
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
-  video.srcObject=stream;video.hidden=false;await video.play();scanning=true;
-  say(cfg.qr?'QR kodunu kameraya göster.':'Seçtiğin görseli kameraya göster.');
-  const c=document.createElement('canvas'),ctx=c.getContext('2d',{willReadFrequently:true});
-  let count=0;
-  while(scanning){
-   const k=Math.min(1,800/Math.max(video.videoWidth,video.videoHeight));
-   const w=c.width=Math.round(k*video.videoWidth),h=c.height=Math.round(k*video.videoHeight);
-   if(w&&h){
-    ctx.drawImage(video,0,0,w,h);
-    count=detect(ctx.getImageData(0,0,w,h).data,w,h)?count+1:0;
-    if(count>=3)return viewer();
-   }
-   await new Promise(r=>setTimeout(r,160));
+  say('Kamera hazırlanıyor…');
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}},audio:false});
+  video.srcObject=stream;await video.play();video.hidden=false;
+  const work=document.createElement('canvas'),ctx=work.getContext('2d',{willReadFrequently:true});
+  scene.visible=true;const k=Math.min(1,640/Math.max(video.videoWidth,video.videoHeight));
+  const w=work.width=2*Math.round(video.videoWidth*k/2),h=work.height=2*Math.round(video.videoHeight*k/2);
+  const fov=cfg.fov||45,f=Math.min(w,h)/2/Math.tan(fov*Math.PI/360);
+  renderer.xr.enabled=false;renderer.setClearColor(0,0);
+  const canvas=renderer.domElement;
+  canvas.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:1';
+  const fit=()=>{
+   const scale=Math.max(innerWidth/w,innerHeight/h);
+   camera.aspect=innerWidth/innerHeight;camera.fov=360/Math.PI*Math.atan(innerHeight/(2*scale*f));camera.near=.015;camera.far=200;camera.updateProjectionMatrix();
+   renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));renderer.setSize(innerWidth,innerHeight);
+  };
+  fit();window.addEventListener('resize',fit);
+  const {AlvaAR}=await import('https://cdn.jsdelivr.net/gh/alanross/AlvaAR@7796af500ee92001ac2a9888363ff64d7a3bee75/dist/alva_ar.js').catch(()=>({}));
+  if(AlvaAR)try{tracker=await AlvaAR.Initialize(w,h,fov)}catch(e){console.warn(e)}
+  if(!tracker&&!cfg.scan)throw Error('Hareket takibi başlatılamadı. QR veya görsel modunu kullan.');
+  let placed,link,samples,stable,lastPose,previous,frameTime,planeSamples,seed,lastFix,poseTime,oldVideo=-1,misses;
+  function restart(){
+   tracker?.reset();clear();placed=false;link=seed=lastPose=previous=null;stable=misses=0;samples=[];planeSamples=[];frameTime=lastFix=poseTime=0;
+   renderer.clear();say(cfg.scan?'Tabelayı karşıdan göster. Yavaşça 20–30 cm yana kay.':'Telefonu düz zemine doğru dik tut. Yavaşça yana kaydır.');
   }
- }catch(e){stopFeed();say('Kamera açılamadı. '+e.message);nativeButton.hidden=false}
-};
+  reset.onclick=restart;reset.hidden=false;restart();
+  function show(pose){
+   camera.position.copy(pose.p);camera.quaternion.copy(pose.q);camPos.value.copy(pose.p);
+   root.visible=true;
+   if(!placed){
+    placed=true;root.position.set(0,0,0);root.rotation.set(0,0,0);ambientAction?.reset().play();dot.hidden=placeBtn.hidden=true;
+   }
+   tickZones(camera.position);
+  }
+  placeBtn.onclick=()=>{
+   if(!manualHit)return;
+   link=manualHit.link;show(project(manualHit.raw,link));say('Sahne yerleştirildi.');manualHit=null;
+  };
+  function floorPose(raw,t){
+   if(!raw||t-lastFix<160)return;
+   lastFix=t;
+   const a=tracker.findPlane(160),plane=fromSlam(a);
+   if(!plane){planeSamples=[];placeBtn.hidden=true;manualHit=null;return}
+   const up=new V(1,0,0).applyQuaternion(plane.q);
+   if(up.dot(raw.p.clone().sub(plane.p))<0)up.negate();
+   const distance=up.dot(raw.p.clone().sub(plane.p));
+   const ray=new V(0,0,-1).applyQuaternion(raw.q);
+   if(!(distance>.001&&up.z>.8&&ray.dot(up)<-.55)){planeSamples=[];manualHit=null;placeBtn.hidden=true;return}
+   const origin=raw.p.clone().addScaledVector(ray,-distance/ray.dot(up));
+   if(planeSamples.some(p=>p.distanceTo(origin)>distance*.09))planeSamples=[];
+   planeSamples.push(origin);
+   if(planeSamples.length<4){manualHit=null;placeBtn.hidden=true;return}
+   if(planeSamples.length>5)planeSamples.shift();
+   const right=new V(1,0,0).applyQuaternion(raw.q).projectOnPlane(up).normalize(),back=new V().crossVectors(right,up);
+   const align=new Q().setFromRotationMatrix(new M().makeBasis(right,up,back)).invert();
+   manualHit={raw,link:{origin:planeSamples.reduce((p,o)=>p.addScaledVector(o,1/planeSamples.length),new V()),base:new V(),scale:cfg.eyeHeight/distance,align}};
+   placeBtn.hidden=false;say('Halkayı başlangıç noktasında tut ve yerleştir.');
+  }
+  function draw(t){
+   try{
+    if(video.videoWidth&&Math.abs(video.videoWidth/video.videoHeight-w/h)>.05)throw Error('Ekran yönü değişti. Sayfayı yenile.');
+    if(video.readyState<2||video.currentTime===oldVideo||t-frameTime<30){renderID=requestAnimationFrame(draw);return}
+    oldVideo=video.currentTime;
+    const dt=Math.min(.08,(t-frameTime)/1000);frameTime=t;
+    ctx.drawImage(video,0,0,w,h);
+    const image=ctx.getImageData(0,0,w,h),raw=fromSlam(tracker?.findCameraPose(image));
+    if(!raw){
+     manualHit=null;placeBtn.hidden=true;
+     if(++misses>4){link=seed=null;samples=[];planeSamples=[]}
+    }else misses=0;
+    if(!cfg.scan&&!placed)floorPose(raw,t);
+    let pose=raw&&link?project(raw,link):null;
+    if(cfg.scan&&t-lastFix>(link?320:90)){
+     lastFix=t;
+     const fix=markerPose(detect(image.data,w,h),w,h,f);
+     if(fix){
+      if(raw&&!link){
+       const pair={raw,fix};
+       seed??=pair;
+       const proposed=calibrate(seed,pair);
+       if(proposed){
+        samples.push(proposed);
+        if(samples.length>5)samples.shift();
+        if(samples.length>=3){
+         const sorted=samples.map(s=>s.scale).sort((a,b)=>a-b),mid=sorted[Math.floor(sorted.length/2)];
+         if(sorted.at(-1)/sorted[0]<1.32){link=proposed;link.scale=mid}
+        }
+       }else if(seed.fix.p.distanceTo(fix.p)>.4){seed=pair;samples=[]}
+      }
+      if(!pose)pose=fix;
+      else if(pose.p.distanceTo(fix.p)<.35&&pose.q.angleTo(fix.q)<.22)link.base.addScaledVector(fix.p.clone().sub(pose.p),.09);
+     }else if(!link&&!placed)stable=0;
+    }
+    if(pose){
+     if(!lastPose||t-poseTime>350){lastPose=pose;stable=1}
+     else{
+      const diff=lastPose.p.distanceTo(pose.p);
+      if(diff>.65||lastPose.q.angleTo(pose.q)>.75){
+       link=seed=null;lastPose=null;stable=0;samples=[];pose=null;
+      }else{
+       stable++;const alpha=Math.min(.92,.36+diff*3);
+       lastPose.p.lerp(pose.p,alpha);lastPose.q.slerp(pose.q,alpha);
+      }
+     }
+     if(pose&&lastPose){
+      poseTime=t;
+      if(placed||stable>=4){
+       show(lastPose);
+       say(link?'Konum takibi etkin.':tracker?'Tabela izleniyor. Takibi sabitlemek için tabelayı göstererek yana kay.':'Tabelayı kadrajda tut.');
+      }
+     }
+    }
+    if(placed&&(!lastPose||t-poseTime>280)){
+     root.visible=false;updateLight(false,false);
+     say(cfg.scan?'Takip kayboldu. Tabelayı tekrar göster.':'Takip kayboldu. Yeniden tara.');
+     if(!cfg.scan&&!link)reset.hidden=false;
+    }
+    if(root.visible)mixer?.update(dt);
+    renderer.render(scene,camera);renderID=requestAnimationFrame(draw);
+   }catch(e){closeVideo();root.visible=false;renderer.clear();updateLight(false,false);say('Takip durdu. '+e.message);reset.hidden=false;reset.onclick=()=>location.reload()}
+  }
+  renderID=requestAnimationFrame(draw);
+ }catch(e){closeVideo();nativeButton.hidden=false;say('Kamera başlatılamadı. '+e.message)}
+}
+nativeButton.onclick=safariMode;
 async function init(){
- if(cfg.scan)detect=await detector();
+ if(!isSecureContext)throw Error('Kamera için HTTPS adresi gerekli.');
+ root.visible=false;
  const xr=!apple&&isSecureContext&&navigator.xr&&await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false);
- nativeButton.textContent=(cfg.scan?'Tara ve aç · ':'')+(apple?'Apple Quick Look':'3B / Scene Viewer');
- if(apple&&!cfg.scan){nativeButton.hidden=false;say('Sahneyi zemine yerleştirmek için Quick Look’u aç.');return}
- if(!xr&&!cfg.scan)return viewer();
- nativeButton.hidden=false;
- if(!xr){say('Tarama sonrası modeli cihazın AR görüntüleyicisinde yerleştir.');return}
- say('Etkileşimli sahne hazırlanıyor…');
- renderer=new T.WebGLRenderer({alpha:true,antialias:true});renderer.xr.enabled=true;renderer.xr.setReferenceSpaceType('local');
+ renderer=new T.WebGLRenderer({alpha:true,antialias:true});renderer.xr.enabled=!!xr;renderer.xr.setReferenceSpaceType('local');
  document.body.append(renderer.domElement);
- const g=await new GLTFLoader().loadAsync('scene.glb?v='+cfg.v);
+ const [g,fn]=await Promise.all([new GLTFLoader().loadAsync('scene.glb?v='+cfg.v),cfg.scan?detector():null]);
+ detect=fn;
  if(cfg.radius)g.scene.traverse(o=>{if(o.isMesh){o.frustumCulled=false;[].concat(o.material).forEach(limit)}});
  root.add(g.scene);bindZones(g);
- say(cfg.scan?'WebXR ile tabelayı tara veya cihaz görüntüleyicisini seç.':'Etkileşimler için WebXR’ı başlat.');
- start.textContent='WebXR’ı başlat';start.hidden=false;
+ nativeButton.textContent=xr?'Kamera ile takip':'Kamerayı başlat';nativeButton.hidden=false;
+ start.textContent='WebXR’ı başlat';start.hidden=!xr;
+ say(cfg.scan?'Tabelayı karşıdan göster.':'Telefonu zemine doğrult. Tarama sırasında model gizli kalır.');
 }
 function placeAt(pos,yaw,eye){
  root.rotation.y=yaw;
@@ -340,7 +459,7 @@ start.onclick=async()=>{unlockAudio();
   try{update(t,f);if(root.visible)mixer?.update(Math.min(.1,(t-prev)/1000));prev=t;renderer.render(scene,camera)}
   catch(e){error='Tarama durdu. '+e.message;session.end()}
  });
- }catch(e){error='WebXR açılamadı. Cihaz görüntüleyicisini deneyebilirsin. '+e.message;say(error);nativeButton.hidden=start.hidden=false;session?.end().catch(()=>{})}
+ }catch(e){error='WebXR açılamadı. Kamera ile takibi deneyebilirsin. '+e.message;say(error);nativeButton.hidden=start.hidden=false;session?.end().catch(()=>{})}
 };
 init().catch(e=>say(e.message));
 </script></html>
