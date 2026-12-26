@@ -2,22 +2,121 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AR</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AR v2</title>
+<style>
+html,body,model-viewer{margin:0;width:100%;height:100%}
+body{font:600 16px system-ui}
+#msg{position:fixed;left:16px;right:16px;top:calc(16px + env(safe-area-inset-top));z-index:5;pointer-events:none;background:#000a;color:#fff;text-align:center;padding:12px;border-radius:10px}
+#go,[slot=ar-button]{position:fixed;left:16px;right:16px;bottom:24px;z-index:5;padding:16px;border:0;border-radius:10px;background:#0b6b53;color:#fff;font:inherit}
+#dot{position:fixed;left:12px;top:50%;width:22px;height:22px;border-radius:50%;border:2px solid #fff;background:#e33;z-index:6}
+[hidden]{display:none!important}
+</style>
 <script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4.0.0/dist/model-viewer.min.js"></script>
-<style>html,body,model-viewer{margin:0;width:100%;height:100%}button{position:absolute;left:16px;right:16px;bottom:24px;padding:16px;border:0;border-radius:8px;background:#0b6b53;color:#fff;font:600 16px system-ui}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 </head>
 <body>
-<model-viewer src="scene.glb?v=1798285594477" alt="AR sahnesi" camera-controls autoplay shadow-intensity="1" ar ar-placement="floor" ar-scale="fixed" ar-modes="webxr scene-viewer quick-look">
-<button slot="ar-button">Zemine yerleştir</button>
-</model-viewer>
-<div id="info" style="position:fixed;left:8px;right:8px;top:8px;font:14px system-ui;background:#000a;color:#fff;padding:8px;border-radius:8px" hidden></div>
-<script>
-const mv=document.querySelector('model-viewer'),info=document.querySelector('#info');
-const show=t=>{info.hidden=false;info.textContent=t+' | '+navigator.userAgent;};
-mv.addEventListener('load',()=>{if(!mv.canActivateAR)show('Bu tarayıcıda AR açılamıyor');});
-mv.addEventListener('error',e=>show('Model yüklenemedi: '+e.detail.type));
-mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')show('AR başlatılamadı');});
+<div id="ui"><div id="msg">Yükleniyor…</div><div id="dot" hidden></div></div>
+<button id="go" hidden>Zemine yerleştir</button>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const defs=[{"p":[0,1,0],"q":[0,0,0,1],"s":[3.0226709776968317,2,2.8562875780036956],"type":"show","revert":true,"target":"08a2d751-10c5-49fd-aa84-80b02948642b"}],msg=document.querySelector('#msg'),go=document.querySelector('#go'),dot=document.querySelector('#dot'),ui=document.querySelector('#ui');
+const webxr=navigator.xr?await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false):false;
+if(webxr)android();else native();
+
+function native(){ // iPhone (ve WebXR olmayan cihazlar): telefonun hazır AR görüntüleyicisi
+  msg.textContent='Bu cihazda tetikleyiciler çalışmaz, sahne sabit gösterilir.';
+  const m=document.createElement('model-viewer');
+  const set={src:'scene.glb?v=1798286444970','camera-controls':'',autoplay:'',ar:'','ar-placement':'floor','ar-scale':'fixed','ar-modes':'quick-look scene-viewer'};
+  if(false)set['ios-src']='ios.usdz?v=1798286444970';
+  for(const k in set)m.setAttribute(k,set[k]);
+  m.innerHTML='<button slot="ar-button">Zemine yerleştir</button>';
+  document.body.append(m);
+}
+
+function android(){
+  const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true});
+  renderer.setPixelRatio(devicePixelRatio);renderer.setSize(innerWidth,innerHeight);renderer.xr.enabled=true;
+  renderer.xr.setReferenceSpaceType('local');
+  document.body.append(renderer.domElement);
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(),root=new THREE.Group(),clock=new THREE.Clock();
+  const reticle=new THREE.Mesh(new THREE.RingGeometry(0.08,0.1,32).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x2ee6a8}));
+  reticle.matrixAutoUpdate=false;reticle.visible=false;root.visible=false;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x555555,3),root,reticle);
+  const boxes=defs.map(d=>{
+    const o=new THREE.Object3D();
+    o.position.fromArray(d.p);o.quaternion.fromArray(d.q);o.scale.fromArray(d.s);root.add(o);
+    const audio=d.file?Object.assign(new Audio(d.file+'?v=1798286444970'),{loop:true,preload:'auto'}):null;
+    return {...d,o,audio,inside:false,stopped:[]};
+  });
+  const targets={};
+  let mixer,source=null,hit=null,anchor=null;
+  function reset(){
+    for(const b of boxes){b.inside=false;b.audio?.pause();}
+    for(const id in targets)targets[id].visible=!boxes.some(b=>b.type==='show'&&b.target===id);
+  }
+  function fire(b,enter){
+    if(!enter&&!b.revert)return;
+    const t=targets[b.target];
+    if(b.type==='show'&&t)t.visible=enter;
+    if(b.type==='hide'&&t)t.visible=!enter;
+    if(b.type==='play')enter?b.audio.play().catch(()=>{}):b.audio.pause();
+    if(b.type==='stop'){
+      if(enter){b.stopped=boxes.filter(x=>x.audio&&!x.audio.paused).map(x=>x.audio);b.stopped.forEach(a=>a.pause());}
+      else b.stopped.forEach(a=>a.play().catch(()=>{}));
+    }
+  }
+  new GLTFLoader().load('scene.glb?v=1798286444970',g=>{
+    g.scene.traverse(o=>{if(o.userData.tid)targets[o.userData.tid]=o;});
+    root.add(g.scene);reset();
+    if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
+    msg.textContent='Hazır.';go.hidden=false;
+  },undefined,e=>msg.textContent='scene.glb yüklenemedi: '+(e?.message||e));
+
+  go.onclick=async()=>{
+    boxes.forEach(b=>{if(b.audio){b.audio.play().catch(()=>{});b.audio.pause();}}); // ses izni
+    try{
+      const session=await navigator.xr.requestSession('immersive-ar',{requiredFeatures:['hit-test','dom-overlay'],optionalFeatures:['anchors'],domOverlay:{root:ui}});
+      await renderer.xr.setSession(session);
+      source=await session.requestHitTestSource({space:await session.requestReferenceSpace('viewer')});
+      go.hidden=true;dot.hidden=false;msg.textContent='Zemini tara, halka çıkınca dokun.';
+      session.addEventListener('select',()=>{
+        if(!reticle.visible)return;
+        const q=renderer.xr.getCamera().quaternion,f=new THREE.Vector3(0,0,-1).applyQuaternion(q);
+        root.position.setFromMatrixPosition(reticle.matrix);root.rotation.y=Math.atan2(-f.x,-f.z);root.visible=true;reset();
+        anchor?.delete?.();anchor=null;
+        hit?.createAnchor?.().then(a=>anchor=a).catch(()=>{});
+        msg.textContent='Sabitlendi. Yeniden yerleştirmek için dokun.';
+      });
+      session.addEventListener('end',()=>{source=hit=anchor=null;root.visible=reticle.visible=false;reset();dot.hidden=true;go.hidden=false;msg.textContent='Hazır.';});
+    }catch(e){msg.textContent='AR başlatılamadı: '+e.message;}
+  };
+
+  renderer.setAnimationLoop((time,frame)=>{
+    const dt=clock.getDelta();mixer?.update(dt);
+    if(frame&&source){
+      const space=renderer.xr.getReferenceSpace();
+      hit=frame.getHitTestResults(source)[0]||null;
+      const pose=hit?.getPose(space);
+      reticle.visible=!!pose;
+      if(pose)reticle.matrix.fromArray(pose.transform.matrix);
+      if(anchor){const a=frame.getPose(anchor.anchorSpace,space);if(a)root.position.copy(a.transform.position);}
+      const viewer=frame.getViewerPose(space);
+      if(viewer&&root.visible){
+        root.updateMatrixWorld(true);
+        const cam=new THREE.Vector3().copy(viewer.transform.position);
+        for(const b of boxes){
+          const l=b.o.worldToLocal(cam.clone());
+          const inside=Math.abs(l.x)<=.5&&Math.abs(l.y)<=.5&&Math.abs(l.z)<=.5;
+          if(inside!==b.inside){b.inside=inside;fire(b,inside);}
+        }
+      }
+      dot.style.background=boxes.some(b=>b.inside)?'#2c5':'#e33';
+    }
+    renderer.render(scene,camera);
+  });
+}
 </script>
 </body>
 </html>
