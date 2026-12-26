@@ -21,15 +21,15 @@ body{font:600 16px system-ui}
 <script type="module">
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
-const defs=[{"p":[0,1,0],"q":[0,0,0,1],"s":[2.867677158471383,2,2.2318488232846487],"type":"show","revert":true,"targets":["a69a71a1-daeb-40a1-8c04-de73f7f471ac"]}],msg=document.querySelector('#msg'),go=document.querySelector('#go'),dot=document.querySelector('#dot'),ui=document.querySelector('#ui');
+const defs=[{"p":[0,1,0],"q":[0,0,0,1],"s":[2.8827810784488124,2,2.353222623713127],"type":"show","revert":true,"targets":["47a28fda-55d5-4510-8d06-c2113f465e76"]}],msg=document.querySelector('#msg'),go=document.querySelector('#go'),dot=document.querySelector('#dot'),ui=document.querySelector('#ui');
 const webxr=navigator.xr?await navigator.xr.isSessionSupported('immersive-ar').catch(()=>false):false;
 if(webxr)android();else native();
 
 function native(){ // iPhone (ve WebXR olmayan cihazlar): telefonun hazır AR görüntüleyicisi
   msg.textContent='Bu cihazda tetikleyiciler çalışmaz, sahne sabit gösterilir.';
   const m=document.createElement('model-viewer');
-  const set={src:'scene.glb?v=1798286908156','camera-controls':'',autoplay:'',ar:'','ar-placement':'floor','ar-scale':'fixed','ar-modes':'quick-look scene-viewer'};
-  if(false)set['ios-src']='ios.usdz?v=1798286908156';
+  const set={src:'scene.glb?v=1798287184719','camera-controls':'',autoplay:'',ar:'','ar-placement':'floor','ar-scale':'fixed','ar-modes':'quick-look scene-viewer'};
+  if(false)set['ios-src']='ios.usdz?v=1798287184719';
   for(const k in set)m.setAttribute(k,set[k]);
   m.innerHTML='<button slot="ar-button">Zemine yerleştir</button>';
   document.body.append(m);
@@ -56,7 +56,7 @@ function android(){
   const boxes=defs.map(d=>{
     const o=new THREE.Object3D();
     o.position.fromArray(d.p);o.quaternion.fromArray(d.q);o.scale.fromArray(d.s);root.add(o);
-    const audio=d.file?Object.assign(new Audio(d.file+'?v=1798286908156'),{loop:true,preload:'auto'}):null;
+    const audio=d.file?Object.assign(new Audio(d.file+'?v=1798287184719'),{loop:true,preload:'auto'}):null;
     return {...d,o,audio,inside:false,stopped:[]};
   });
   const targets={};
@@ -77,7 +77,7 @@ function android(){
       else b.stopped.forEach(a=>a.play().catch(()=>{}));
     }
   }
-  new GLTFLoader().load('scene.glb?v=1798286908156',g=>{
+  new GLTFLoader().load('scene.glb?v=1798287184719',g=>{
     g.scene.traverse(o=>{if(o.userData.tid)targets[o.userData.tid]=o;if(o.userData.lookAt)looks.push(o);});
     root.add(g.scene);reset();
     if(g.animations[0]){mixer=new THREE.AnimationMixer(g.scene);mixer.clipAction(g.animations[0]).play();}
