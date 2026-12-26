@@ -8,8 +8,16 @@
 <style>html,body,model-viewer{margin:0;width:100%;height:100%}button{position:absolute;left:16px;right:16px;bottom:24px;padding:16px;border:0;border-radius:8px;background:#0b6b53;color:#fff;font:600 16px system-ui}</style>
 </head>
 <body>
-<model-viewer src="scene.glb?v=1798282940615" alt="AR sahnesi" camera-controls autoplay shadow-intensity="1" ar ar-placement="floor" ar-scale="fixed" ar-modes="scene-viewer webxr quick-look">
+<model-viewer src="scene.glb?v=1798285454816" alt="AR sahnesi" camera-controls autoplay shadow-intensity="1" ar ar-placement="floor" ar-scale="fixed" ar-modes="webxr scene-viewer quick-look">
 <button slot="ar-button">Zemine yerleştir</button>
 </model-viewer>
+<div id="info" style="position:fixed;left:8px;right:8px;top:8px;font:14px system-ui;background:#000a;color:#fff;padding:8px;border-radius:8px" hidden></div>
+<script>
+const mv=document.querySelector('model-viewer'),info=document.querySelector('#info');
+const show=t=>{info.hidden=false;info.textContent=t+' | '+navigator.userAgent;};
+mv.addEventListener('load',()=>{if(!mv.canActivateAR)show('Bu tarayıcıda AR açılamıyor');});
+mv.addEventListener('error',e=>show('Model yüklenemedi: '+e.detail.type));
+mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')show('AR başlatılamadı');});
+</script>
 </body>
 </html>
